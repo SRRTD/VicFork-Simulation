@@ -1,0 +1,106 @@
+#include <nanobench.h>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+
+#include "openvic-simulation/additions/math/FixedPow.hpp"
+#include "openvic-simulation/core/memory/Vector.hpp"
+#include "openvic-simulation/core/object/Colour.hpp"
+#include "openvic-simulation/core/object/FixedPoint.hpp"
+#include "openvic-simulation/core/stl/containers/TypedSpan.hpp"
+#include "openvic-simulation/economy/GoodDefinition.hpp"
+#include "openvic-simulation/economy/trading/GoodMarket.hpp"
+#include "openvic-simulation/misc/GameRulesManager.hpp"
+#include "openvic-simulation/types/TypedIndices.hpp"
+
+#include <snitch/snitch_macros_test_case.hpp>
+
+// VicFork: baselines for the regional-market work.
+//
+// "Upstream world market" times one day of upstream's GoodMarket clearing at roughly Vic2 scale, so
+// the regional markets of phase 1 have a number to beat. Scale (assumptions, adjust when real
+// numbers are measured from a loaded Vic2 game): about 30,000 pops in 2,700 provinces, each buying
+// about 10 goods, gives about 6,000 buy orders per good per day across 50 goods; about 3,000 sell
+// orders per good from RGOs and artisans; 200 countries.
+//
+// "fp::pow" times the one transcendental call a GlobalPatrician-style market makes per region and
+// good per day (the stock-to-price curve), so its cost at 100 regions x 50 goods is visible.
+
+using namespace OpenVic;
+
+namespace {
+	constexpr size_t BUY_ORDERS_PER_GOOD = 6000;
+	constexpr size_t SELL_ORDERS_PER_GOOD = 3000;
+	constexpr size_t COUNTRIES = 200;
+	constexpr size_t GOODS = 50;
+
+	// Small deterministic generator so every run places the same orders.
+	struct Lcg {
+		uint64_t state;
+		uint64_t next() {
+			state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+			return state >> 33;
+		}
+		fixed_point_t uniform(fixed_point_t lo, fixed_point_t hi) {
+			const int64_t span = (hi - lo).get_raw_value();
+			return lo + fixed_point_t::parse_raw(static_cast<int64_t>(next() % static_cast<uint64_t>(span)));
+		}
+	};
+
+	void ignore_buy(void*, BuyResult const&) {}
+	void ignore_sell(void*, SellResult const&, memory::vector<fixed_point_t>&) {}
+
+	GoodCategory bench_category { "bench_category", good_category_index_t { 0 } };
+	GoodDefinition bench_good {
+		"bench_good", colour_rgb_t {}, good_index_t { 0 }, bench_category,
+		fixed_point_t { 2 }, true, true, false, false
+	};
+}
+
+TEST_CASE("VicFork market baseline", "[benchmarks][benchmark-vicfork-market]") {
+	GameRulesManager game_rules_manager {};
+	GoodMarket market { game_rules_manager, bench_good };
+
+	memory::vector<fixed_point_t> country_map_0(COUNTRIES), country_map_1(COUNTRIES);
+	TypedSpan<country_index_t, fixed_point_t> span_0 { country_map_0 };
+	TypedSpan<country_index_t, fixed_point_t> span_1 { country_map_1 };
+	std::array<memory::vector<fixed_point_t>, GoodMarket::VECTORS_FOR_EXECUTE_ORDERS> reusable_vectors;
+
+	Lcg rng { 42 };
+	int dummy_actor = 0;
+
+	ankerl::nanobench::Bench bench;
+	bench.title("VicFork market baseline").relative(false).minEpochIterations(5);
+
+	// One good's day; multiply by GOODS for a whole day of upstream clearing.
+	bench.run("Upstream world market, 1 good, 6000 buys + 3000 sells", [&] {
+		for (size_t i = 0; i < BUY_ORDERS_PER_GOOD; ++i) {
+			const fixed_point_t quantity = rng.uniform(fixed_point_t::_0_01, 5);
+			market.add_buy_up_to_order({
+				std::optional<country_index_t> { country_index_t(rng.next() % COUNTRIES) },
+				quantity,
+				quantity * rng.uniform(1, 4),
+				&dummy_actor,
+				ignore_buy
+			});
+		}
+		for (size_t i = 0; i < SELL_ORDERS_PER_GOOD; ++i) {
+			market.add_market_sell_order({
+				std::optional<country_index_t> { country_index_t(rng.next() % COUNTRIES) },
+				rng.uniform(fixed_point_t::_0_01, 10),
+				&dummy_actor,
+				ignore_sell
+			});
+		}
+		market.execute_orders(span_0, span_1, reusable_vectors);
+	});
+
+	fixed_point_t sink = 0;
+	bench.batch(100 * GOODS).run("fp::pow, 100 regions x 50 goods", [&] {
+		for (size_t i = 0; i < 100 * GOODS; ++i) {
+			sink += additions::fp::pow(rng.uniform(fixed_point_t::_0_10, 10), rng.uniform(fixed_point_t::_0_10, 3));
+		}
+	});
+	ankerl::nanobench::doNotOptimizeAway(sink);
+}
