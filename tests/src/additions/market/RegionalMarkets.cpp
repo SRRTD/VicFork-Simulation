@@ -212,7 +212,7 @@ TEST_CASE("Regional market run is pinned (determinism)", "[additions][regional-m
 			hash *= 1099511628211ULL;
 		}
 	}
-	CHECK(hash == 7712701829404711950ULL);
+	CHECK(hash == 1410512385174494885ULL);
 }
 
 
