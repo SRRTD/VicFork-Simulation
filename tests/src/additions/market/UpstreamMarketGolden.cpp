@@ -166,9 +166,15 @@ namespace {
 			const uint64_t key = actor + 1;
 			if (actor < 20) {
 				// Buyers with uneven quantities and budgets, so rounding remainders matter.
-				const fixed_point_t quantity = fixed_point_t::parse_raw(40000 + 7919 * static_cast<int64_t>(actor));
+				// Every third buyer wants little but could pay for much more, so several buyers hit their
+				// cap during rationing; upstream's capping loop is where arrival order can matter.
+				const bool capped = actor % 3 == 0;
+				const fixed_point_t quantity = capped
+					? fixed_point_t::parse_raw(2000 + 911 * static_cast<int64_t>(actor))
+					: fixed_point_t::parse_raw(40000 + 7919 * static_cast<int64_t>(actor));
+				const fixed_point_t budget = capped ? quantity * 400 : quantity * 3;
 				market.add_buy_up_to_order({
-					std::nullopt, quantity, quantity * 3, &results[actor], record_actor_buy, std::nullopt, key
+					std::nullopt, quantity, budget, &results[actor], record_actor_buy, std::nullopt, key
 				});
 			} else {
 				const fixed_point_t quantity = fixed_point_t::parse_raw(30011 + 10477 * static_cast<int64_t>(actor - 20));
