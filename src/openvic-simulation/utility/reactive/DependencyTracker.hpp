@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include <mutex>
 
 #include "openvic-simulation/types/Signal.hpp"
@@ -29,7 +31,10 @@ namespace OpenVic {
 		}
 	protected:
 		signal<> changed;
-		bool is_dirty = true;
+		// VicFork: atomic. Plain bool made recalculate_if_dirty()'s double-checked lock a data race:
+		// a province-tick thread could see is_dirty == false before cached_value was published and
+		// read a stale value (e.g. a country's tariff rate), so runs diverged.
+		std::atomic_bool is_dirty = true;
 		std::mutex is_dirty_lock;
 		
 		virtual ~DependencyTracker() {

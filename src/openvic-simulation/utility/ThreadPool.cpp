@@ -1,5 +1,7 @@
 #include "ThreadPool.hpp"
 
+#include "openvic-simulation/additions/determinism/ProvinceRandom.hpp"
+
 #include <array>
 #include <cstddef>
 #include <span>
@@ -15,6 +17,9 @@
 #include "openvic-simulation/types/TypedIndices.hpp"
 
 using namespace OpenVic;
+
+// VicFork: fixed until games get a seed setting.
+static constexpr uint64_t VICFORK_GAME_SEED = 1836;
 
 void ThreadPool::loop_until_cancelled(
 	work_t& work_type,
@@ -87,10 +92,17 @@ void ThreadPool::loop_until_cancelled(
 			case work_t::PROVINCE_TICK:
 				for (WorkBundle& work_bundle : work_bundles) {
 					for (ProvinceInstance& province : work_bundle.provinces_chunk) {
+						// VicFork: one random stream per province and day (additions/determinism/ProvinceRandom.hpp).
+						RandomU32 province_random_number_generator {
+							additions::determinism::province_day_seed(
+								VICFORK_GAME_SEED, type_safe::get(province.index),
+								static_cast<int64_t>(static_cast<Timespan::value_t>(current_date.get_timespan()))
+							)
+						};
 						province.province_tick(
 							current_date,
 							reusable_pop_values,
-							work_bundle.random_number_generator,
+							province_random_number_generator,
 							reusable_goods_mask,
 							reusable_vectors_span.first<ProvinceInstance::VECTORS_FOR_PROVINCE_TICK>()
 						);
