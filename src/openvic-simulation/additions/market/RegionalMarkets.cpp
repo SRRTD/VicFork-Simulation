@@ -179,6 +179,135 @@ Fill RegionalMarkets::sell(const size_t region, const size_t good, fixed_point_t
 	return { units, value };
 }
 
+size_t RegionalMarkets::place_buy(const size_t region, const size_t good, const fixed_point_t units, const fixed_point_t budget) {
+	if (orders_cleared) {
+		buy_orders.clear();
+		sell_orders.clear();
+		orders_cleared = false;
+	}
+	buy_orders.push_back({ line(region, good), positive(units), positive(budget), {} });
+	return buy_orders.size() - 1;
+}
+
+size_t RegionalMarkets::place_sell(const size_t region, const size_t good, const fixed_point_t units) {
+	if (orders_cleared) {
+		buy_orders.clear();
+		sell_orders.clear();
+		orders_cleared = false;
+	}
+	sell_orders.push_back({ line(region, good), positive(units), 0, {} });
+	return sell_orders.size() - 1;
+}
+
+void RegionalMarkets::clear_orders() {
+	if (orders_cleared) {
+		return;
+	}
+	// Bucket tickets by line (counting sort keeps ticket order inside each line, so the result
+	// does not depend on anything but the orders themselves).
+	const size_t n_lines = lines.size();
+	auto bucket = [n_lines](memory::vector<Order> const& orders, memory::vector<size_t>& start, memory::vector<size_t>& sorted) {
+		start.assign(n_lines + 1, 0);
+		for (Order const& o : orders) {
+			++start[o.line + 1];
+		}
+		for (size_t i = 0; i < n_lines; ++i) {
+			start[i + 1] += start[i];
+		}
+		memory::vector<size_t> cursor(start.begin(), start.end() - 1);
+		sorted.resize(orders.size());
+		for (size_t t = 0; t < orders.size(); ++t) {
+			sorted[cursor[orders[t].line]++] = t;
+		}
+	};
+	memory::vector<size_t> buy_start, buy_sorted, sell_start, sell_sorted;
+	bucket(buy_orders, buy_start, buy_sorted);
+	bucket(sell_orders, sell_start, sell_sorted);
+
+	memory::vector<size_t> buys, sells;
+	for (size_t i = 0; i < n_lines; ++i) {
+		if (buy_start[i] == buy_start[i + 1] && sell_start[i] == sell_start[i + 1]) {
+			continue;
+		}
+		buys.assign(buy_sorted.begin() + buy_start[i], buy_sorted.begin() + buy_start[i + 1]);
+		sells.assign(sell_sorted.begin() + sell_start[i], sell_sorted.begin() + sell_start[i + 1]);
+		clear_line(i, buys, sells);
+	}
+	orders_cleared = true;
+}
+
+void RegionalMarkets::clear_line(const size_t i, memory::vector<size_t> const& buys, memory::vector<size_t> const& sells) {
+	const size_t region = i / goods.size();
+	const size_t good = i % goods.size();
+	Line& l = lines[i];
+
+	// Sells: one pooled sale; each seller gets its share of units and money. The last seller
+	// takes the remainder so the shares add up exactly.
+	if (!sells.empty()) {
+		fixed_point_t offered = 0;
+		for (const size_t t : sells) {
+			offered += sell_orders[t].units;
+		}
+		const Fill pooled = sell(region, good, offered);
+		fixed_point_t units_left = pooled.units, money_left = pooled.money;
+		for (size_t k = 0; k < sells.size(); ++k) {
+			Order& o = sell_orders[sells[k]];
+			if (k + 1 == sells.size() || offered <= 0) {
+				o.result = { units_left, money_left };
+			} else {
+				o.result = {
+					OpenVic::fp::mul_div(pooled.units, o.units, offered),
+					OpenVic::fp::mul_div(pooled.money, o.units, offered)
+				};
+			}
+			units_left -= o.result.units;
+			money_left -= o.result.money;
+		}
+	}
+
+	if (buys.empty()) {
+		return;
+	}
+
+	// Buys: ration the stock pro rata to what was asked, then cap each buyer by what its budget
+	// buys at the pooled average price.
+	fixed_point_t asked = 0;
+	for (const size_t t : buys) {
+		asked += buy_orders[t].units;
+	}
+	l.demanded_today += asked;
+	const fixed_point_t available = std::min(asked, l.stock);
+	if (available <= 0 || asked <= 0) {
+		return;
+	}
+	const fixed_point_t average = quote_buy(region, good, available) / available;
+	if (average <= 0) {
+		return;
+	}
+	fixed_point_t taken = 0;
+	for (const size_t t : buys) {
+		Order& o = buy_orders[t];
+		const fixed_point_t share = available < asked ? OpenVic::fp::mul_div(o.units, available, asked) : o.units;
+		o.result.units = std::min(share, o.budget / average);
+		taken += o.result.units;
+	}
+	if (taken <= 0) {
+		return;
+	}
+	// Fewer units walk less of the curve, so the final average is no higher than the one used
+	// for the budget caps, and every buyer can afford its share.
+	const fixed_point_t cost = quote_buy(region, good, taken);
+	fixed_point_t received = 0;
+	for (const size_t t : buys) {
+		Order& o = buy_orders[t];
+		o.result.money = std::min(OpenVic::fp::mul_div(cost, o.result.units, taken), o.budget);
+		received += o.result.money;
+	}
+	l.stock -= taken;
+	l.sold_today += taken;
+	market_cash[region] += received;
+}
+
 fixed_point_t RegionalMarkets::get_goods_in_transit(const size_t good) const {
 	fixed_point_t total = 0;
 	for (Consignment const& c : transit) {

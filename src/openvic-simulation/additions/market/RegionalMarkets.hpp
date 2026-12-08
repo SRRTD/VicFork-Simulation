@@ -72,6 +72,17 @@ namespace OpenVic::additions::market {
 		// Sell up to `units`. Limited by storage room and by the merchants' cash.
 		Fill sell(size_t region, size_t good, fixed_point_t units);
 
+		// Pooled orders. The simulation places thousands of orders per market per day; walking the
+		// curve for each one is slow and favours whoever comes first. Placed orders are cleared
+		// together by clear_orders(): all sells into a line at one price, then all buys from it at
+		// one price, each the average over the whole pooled quantity. Returns a ticket.
+		size_t place_buy(size_t region, size_t good, fixed_point_t units, fixed_point_t budget);
+		size_t place_sell(size_t region, size_t good, fixed_point_t units);
+		// Clears every pooled order. Results stay readable until the next clear_orders().
+		void clear_orders();
+		[[nodiscard]] Fill get_buy_result(size_t ticket) const { return buy_orders[ticket].result; }
+		[[nodiscard]] Fill get_sell_result(size_t ticket) const { return sell_orders[ticket].result; }
+
 		// One day: arrivals, trade departures, spoilage, then new prices.
 		void daily_tick();
 
@@ -116,8 +127,18 @@ namespace OpenVic::additions::market {
 			uint32_t days_left;
 		};
 
+		struct Order {
+			size_t line;
+			fixed_point_t units;
+			fixed_point_t budget; // buys only
+			Fill result;
+		};
+
 		size_t region_count;
 		memory::vector<GoodParams> goods;
+		memory::vector<Order> buy_orders;
+		memory::vector<Order> sell_orders;
+		bool orders_cleared = false;
 		MarketParams params;
 		memory::vector<Line> lines;
 		memory::vector<fixed_point_t> market_cash;
@@ -134,6 +155,7 @@ namespace OpenVic::additions::market {
 		[[nodiscard]] PriceCurve curve(size_t line_index) const;
 		[[nodiscard]] fixed_point_t sell_value(size_t region, size_t good, fixed_point_t units) const;
 
+		void clear_line(size_t line_index, memory::vector<size_t> const& buys, memory::vector<size_t> const& sells);
 		void arrivals();
 		void trade_departures();
 		void spoil();

@@ -143,3 +143,46 @@ TEST_CASE("VicFork regional markets, 100 regions x 50 goods", "[benchmarks][benc
 		markets.daily_tick();
 	});
 }
+
+TEST_CASE("VicFork regional markets, pooled orders at Vic2 scale", "[benchmarks][benchmark-vicfork-market]") {
+	using namespace OpenVic::additions::market;
+	constexpr size_t REGIONS = 100;
+	constexpr size_t GRID = 10;
+	// About 6000 buys and 3000 sells per good per day across the map, as in the upstream baseline.
+	constexpr size_t BUYS_PER_LINE = BUY_ORDERS_PER_GOOD / REGIONS;
+	constexpr size_t SELLS_PER_LINE = SELL_ORDERS_PER_GOOD / REGIONS;
+
+	memory::vector<GoodParams> goods(GOODS);
+	RegionalMarkets markets { REGIONS, goods };
+	Lcg rng { 11 };
+	for (size_t r = 0; r < REGIONS; ++r) {
+		markets.set_market_cash(r, 20000);
+		markets.set_trader_cash(r, 20000);
+		for (size_t g = 0; g < GOODS; ++g) {
+			markets.set_line(r, g, rng.uniform(100, 400), rng.uniform(5, 30));
+		}
+		if (r % GRID + 1 < GRID) {
+			markets.add_route(r, r + 1, 2, rng.uniform(fixed_point_t::_0_10, 2));
+		}
+		if (r + GRID < REGIONS) {
+			markets.add_route(r, r + GRID, 2, rng.uniform(fixed_point_t::_0_10, 2));
+		}
+	}
+
+	ankerl::nanobench::Bench bench;
+	bench.title("VicFork regional markets, pooled").relative(false).minEpochIterations(10);
+	bench.run("1 day: 300k buys + 150k sells pooled, clear + tick", [&] {
+		for (size_t r = 0; r < REGIONS; ++r) {
+			for (size_t g = 0; g < GOODS; ++g) {
+				for (size_t k = 0; k < SELLS_PER_LINE; ++k) {
+					markets.place_sell(r, g, rng.uniform(fixed_point_t::_0_01, fixed_point_t::_0_50));
+				}
+				for (size_t k = 0; k < BUYS_PER_LINE; ++k) {
+					markets.place_buy(r, g, rng.uniform(fixed_point_t::_0_01, fixed_point_t::_0_50), rng.uniform(1, 10));
+				}
+			}
+		}
+		markets.clear_orders();
+		markets.daily_tick();
+	});
+}

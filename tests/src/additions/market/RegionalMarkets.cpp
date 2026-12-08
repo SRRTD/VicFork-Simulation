@@ -215,3 +215,69 @@ TEST_CASE("Regional market run is pinned (determinism)", "[additions][regional-m
 	CHECK(hash == 7712701829404711950ULL);
 }
 
+
+TEST_CASE("Pooled orders: one order clears like a direct trade", "[additions][regional-market]") {
+	RegionalMarkets direct { 1, one_good() }, pooled { 1, one_good() };
+	for (RegionalMarkets* m : { &direct, &pooled }) {
+		m->set_line(0, 0, 300, 10);
+		m->set_market_cash(0, 1000);
+	}
+	const Fill d = direct.buy(0, 0, 50, 10000);
+	const size_t ticket = pooled.place_buy(0, 0, 50, 10000);
+	pooled.clear_orders();
+	CHECK(pooled.get_buy_result(ticket).units == d.units);
+	CHECK(pooled.get_buy_result(ticket).money == d.money);
+	CHECK(pooled.get_stock(0, 0) == direct.get_stock(0, 0));
+}
+
+TEST_CASE("Pooled orders: equal buyers pay the same, whoever comes first", "[additions][regional-market]") {
+	RegionalMarkets m { 1, one_good() };
+	m.set_line(0, 0, 300, 10);
+	m.set_market_cash(0, 1000);
+	const size_t first = m.place_buy(0, 0, 40, 10000);
+	const size_t second = m.place_buy(0, 0, 40, 10000);
+	m.clear_orders();
+	CHECK(m.get_buy_result(first).units == m.get_buy_result(second).units);
+	CHECK((m.get_buy_result(first).money - m.get_buy_result(second).money).abs() <= fixed_point_t::epsilon * 2);
+}
+
+TEST_CASE("Pooled orders: shortage is rationed pro rata and budgets bind", "[additions][regional-market]") {
+	RegionalMarkets m { 1, one_good() };
+	m.set_line(0, 0, 60, 10);
+	m.set_market_cash(0, 1000);
+	const size_t big = m.place_buy(0, 0, 90, 100000);
+	const size_t small = m.place_buy(0, 0, 30, 100000);
+	const size_t poor = m.place_buy(0, 0, 30, 20);
+	m.clear_orders();
+	// 150 asked of 60 in stock: each gets 60/150 of what it asked, unless its budget binds.
+	CHECK((m.get_buy_result(big).units - 36).abs() < fixed_point_t::_0_01);
+	CHECK((m.get_buy_result(small).units - 12).abs() < fixed_point_t::_0_01);
+	CHECK(m.get_buy_result(poor).money <= 20);
+	CHECK(m.get_buy_result(poor).units < 12);
+}
+
+TEST_CASE("Pooled orders conserve goods and money", "[additions][regional-market]") {
+	RegionalMarkets m { 1, one_good() };
+	m.set_line(0, 0, 300, 10);
+	m.set_market_cash(0, 3000);
+	fixed_point_t goods_in = 0, goods_out = 0, money_in = 0, money_out = 0;
+	for (int day = 0; day < 50; ++day) {
+		memory::vector<size_t> buys, sells;
+		for (int k = 0; k < 7; ++k) {
+			sells.push_back(m.place_sell(0, 0, fx(1.3 + k)));
+			buys.push_back(m.place_buy(0, 0, fx(2.1 + k), fx(15.0 + 7 * k)));
+		}
+		m.clear_orders();
+		for (const size_t t : sells) {
+			goods_in += m.get_sell_result(t).units;
+			money_out += m.get_sell_result(t).money;
+		}
+		for (const size_t t : buys) {
+			goods_out += m.get_buy_result(t).units;
+			money_in += m.get_buy_result(t).money;
+		}
+		m.daily_tick();
+	}
+	CHECK(m.get_stock(0, 0) == 300 + goods_in - goods_out);
+	CHECK(m.get_market_cash(0) == 3000 + money_in - money_out);
+}
