@@ -268,11 +268,14 @@ void RegionalMarketBridge::execute(GoodInstanceManager& good_instances) {
 	markets->daily_tick();
 	lap(timings.tick_ns);
 
-	// World figures per good: the throughput-weighted mean of regional mid prices.
+	// World figures per good: regional mid prices weighted by where the goods are (stock), so
+	// the world price is what goods actually cost where they can be bought. Weighting by
+	// throughput instead let empty importing regions, priced at the ceiling, drag the world
+	// price up even for goods in glut (cotton went to 2.8x base with no demand at all).
 	for (size_t g = 0; g < good_count; ++g) {
 		fixed_point_t weighted = 0, weight = 0;
 		for (size_t r = 0; r <= region_count; ++r) {
-			const fixed_point_t w = markets->get_throughput(r, g);
+			const fixed_point_t w = markets->get_stock(r, g);
 			weighted += markets->get_mid(r, g) * w;
 			weight += w;
 		}
