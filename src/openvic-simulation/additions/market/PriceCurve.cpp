@@ -70,7 +70,7 @@ fixed_point_t PriceCurve::integral(const fixed_point_t from, const fixed_point_t
 		fixed_point_t normalized;
 		if (one_minus_e.abs() < fixed_point_t::_0_01) {
 			// eps ~= 1: the antiderivative is ln u.
-			normalized = afp::ln(u1) - afp::ln(u0);
+			normalized = afp::ln(m1) - afp::ln(m0); // = ln(u1 / u0); m0 >= lo > 0, and no division by target to underflow
 		} else {
 			normalized = (afp::pow(u1, one_minus_e) - afp::pow(u0, one_minus_e)) / one_minus_e;
 		}

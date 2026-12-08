@@ -281,3 +281,20 @@ TEST_CASE("Pooled orders conserve goods and money", "[additions][regional-market
 	CHECK(m.get_stock(0, 0) == 300 + goods_in - goods_out);
 	CHECK(m.get_market_cash(0) == 3000 + money_in - money_out);
 }
+
+TEST_CASE("Years of glut keep prices positive and the reference price in its band", "[additions][regional-market]") {
+	// Regression: on Vic2 data the reference price fell 0.5% a day for years until prices rounded
+	// to zero and ln(0) was taken (crash in year 5 of the agents harness).
+	RegionalMarkets markets { 1, one_good() };
+	markets.set_line(0, 0, 300, fx(0.05));
+	markets.set_market_cash(0, 1000000);
+	for (int day = 0; day < 5 * 365; ++day) {
+		markets.sell(0, 0, 500);           // far more than anyone wants
+		markets.buy(0, 0, fx(0.5), 1000);  // a trickle of sales keeps the reference price learning
+		markets.daily_tick();
+		CHECK(markets.get_mid(0, 0) > 0);
+	}
+	const MarketParams defaults {};
+	CHECK(markets.get_ref_price(0, 0) >= fx(0.05) / defaults.ref_band);
+	CHECK(markets.get_mid(0, 0) > 0);
+}

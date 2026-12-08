@@ -18,6 +18,15 @@ namespace {
 		return days > 1 ? fixed_point_t::_1 / days : fixed_point_t::_1;
 	}
 
+	// ln(a / b) without forming a / b, which underflows to 0 (or overflows) in fixed point when the
+	// two are far apart. Non-positive inputs give 0.
+	fixed_point_t log_ratio(const fixed_point_t a, const fixed_point_t b) {
+		if (a <= 0 || b <= 0) {
+			return 0;
+		}
+		return afp::ln(a) - afp::ln(b);
+	}
+
 	fixed_point_t positive(const fixed_point_t x) {
 		return x > 0 ? x : fixed_point_t::_0;
 	}
@@ -48,6 +57,7 @@ void RegionalMarkets::set_line(
 	GoodParams const& g = goods[good];
 	l.stock = stock;
 	l.ref_price = ref_price;
+	l.ref_anchor = ref_price;
 	l.mid = ref_price;
 	l.spread = params.spread_base;
 	const fixed_point_t covered = stock - g.min_stock;
@@ -481,19 +491,26 @@ void RegionalMarkets::update_prices() {
 			l.demanded_today = 0;
 			l.sold_today = 0;
 
-			const fixed_point_t mid = curve(i).mid(std::max(l.stock, fixed_point_t::epsilon));
+			const fixed_point_t mid = std::max(curve(i).mid(std::max(l.stock, fixed_point_t::epsilon)), fixed_point_t::epsilon);
 			const fixed_point_t old = l.mid > 0 ? l.mid : mid;
-			const fixed_point_t r = afp::ln(mid / old);
+			const fixed_point_t r = log_ratio(mid, old);
 			l.volatility += a_vol * (r * r - l.volatility);
 
 			// The reference price learns only from trades that happened: a stock-out with no sales
 			// must not drag "normal" upward day after day (GP).
 			if (l.ref_price > 0 && fill_ratio > 0) {
 				const fixed_point_t step = std::clamp(
-					params.ref_price_adapt * fill_ratio * afp::ln(mid / l.ref_price),
+					params.ref_price_adapt * fill_ratio * log_ratio(mid, l.ref_price),
 					-params.ref_price_max_step, params.ref_price_max_step
 				);
 				l.ref_price = l.ref_price * afp::exp(step);
+				if (l.ref_anchor > 0) {
+					l.ref_price = std::clamp(
+						l.ref_price,
+						std::max(l.ref_anchor / params.ref_band, fixed_point_t::epsilon),
+						std::min(l.ref_anchor * params.ref_band, fixed_point_t::usable_max)
+					);
+				}
 			}
 
 			l.spread = std::min(

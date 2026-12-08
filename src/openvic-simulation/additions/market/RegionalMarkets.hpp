@@ -49,6 +49,10 @@ namespace OpenVic::additions::market {
 		// Pooled buys worth less than this get nothing: dust fills round to zero cost when buyers
 		// split them (VicFork; GP has no pooling).
 		fixed_point_t min_fill_money = fixed_point_t::parse_raw(128);         // ~0.002
+		// The reference price stays within anchor / ref_band .. anchor * ref_band. GP lets "normal"
+		// drift without bound; over years of glut it decayed 0.5% a day until prices rounded to zero
+		// in fixed point (VicFork).
+		fixed_point_t ref_band = 16;
 	};
 
 	struct Fill {
@@ -116,6 +120,7 @@ namespace OpenVic::additions::market {
 		struct Line {
 			fixed_point_t stock;
 			fixed_point_t ref_price;
+			fixed_point_t ref_anchor; // ref_price at set_line; the band below is around it
 			fixed_point_t mid;
 			fixed_point_t spread;
 			fixed_point_t throughput_ema;
