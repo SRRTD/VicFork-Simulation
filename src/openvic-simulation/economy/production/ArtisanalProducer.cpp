@@ -509,7 +509,8 @@ ProductionType const* ArtisanalProducer::pick_production_type(
 	PopValuesFromProvince const& values_from_province,
 	RandomU32& random_number_generator
 ) const {
-	bool should_pick_new_production_type;
+	// VicFork fix: was uninitialised; with goods_focus_swap_chance == 0 a profitable artisan read garbage.
+	bool should_pick_new_production_type = false;
 	const auto ranked_artisanal_production_types = values_from_province.get_ranked_artisanal_production_types();
 
 	if (ranked_artisanal_production_types.empty()) {
