@@ -10,6 +10,8 @@
 #include "openvic-simulation/economy/trading/MarketSellOrder.hpp"
 #include "openvic-simulation/misc/GameRulesManager.hpp"
 
+#include <numeric>
+
 using namespace OpenVic;
 static constexpr size_t MONTHS_OF_PRICE_HISTORY = 36;
 
@@ -67,6 +69,37 @@ void GoodMarket::add_market_sell_order(GoodMarketSellOrder&& market_sell_order) 
 	market_sell_orders.push_back(std::move(market_sell_order));
 }
 
+namespace {
+	// Orders have const members, so they can't be swapped in place; rebuild the vector in key
+	// order instead. Stable, so orders without a key keep arrival order among themselves.
+	template<typename Order>
+	void sort_by_key(memory::vector<Order>& orders) {
+		bool sorted = true;
+		for (size_t i = 1; i < orders.size() && sorted; ++i) {
+			sorted = orders[i - 1].sort_key <= orders[i].sort_key;
+		}
+		if (sorted) {
+			return;
+		}
+		memory::vector<size_t> permutation(orders.size());
+		std::iota(permutation.begin(), permutation.end(), 0);
+		std::stable_sort(permutation.begin(), permutation.end(), [&orders](const size_t a, const size_t b) {
+			return orders[a].sort_key < orders[b].sort_key;
+		});
+		memory::vector<Order> reordered;
+		reordered.reserve(orders.size());
+		for (const size_t i : permutation) {
+			reordered.emplace_back(std::move(orders[i]));
+		}
+		orders.swap(reordered);
+	}
+}
+
+void GoodMarket::sort_orders_deterministically() {
+	sort_by_key(buy_up_to_orders);
+	sort_by_key(market_sell_orders);
+}
+
 void GoodMarket::execute_orders(
 	TypedSpan<country_index_t, fixed_point_t> reusable_country_map_0,
 	TypedSpan<country_index_t, fixed_point_t> reusable_country_map_1,
@@ -75,6 +108,8 @@ void GoodMarket::execute_orders(
 		VECTORS_FOR_EXECUTE_ORDERS
 	> reusable_vectors
 ) {
+	sort_orders_deterministically();
+
 	if (!is_available) {
 		//price remains the same
 		price_change_yesterday

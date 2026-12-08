@@ -28,6 +28,8 @@ namespace OpenVic {
 		//only used during day tick (from actors placing order until execute_orders())
 		memory::vector<GoodBuyUpToOrder> buy_up_to_orders;
 		memory::vector<GoodMarketSellOrder> market_sell_orders;
+		// VicFork: put orders in sort_key order so results don't depend on thread timing.
+		void sort_orders_deterministically();
 
 		void execute_buy_orders(
 			const fixed_point_t new_price,

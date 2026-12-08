@@ -136,3 +136,68 @@ TEST_CASE("VicFork golden: replay is deterministic", "[additions][market-golden]
 	CHECK(run_golden(false) == run_golden(false));
 	CHECK(run_golden(true) == run_golden(true));
 }
+
+namespace {
+	struct ActorResult {
+		int64_t bought = 0, spent = 0, sold = 0, gained = 0;
+	};
+
+	void record_actor_buy(void* actor, BuyResult const& result) {
+		ActorResult& r = *static_cast<ActorResult*>(actor);
+		r.bought += result.quantity_bought.get_raw_value();
+		r.spent += result.money_spent_total.get_raw_value();
+	}
+	void record_actor_sell(void* actor, SellResult const& result, memory::vector<fixed_point_t>&) {
+		ActorResult& r = *static_cast<ActorResult*>(actor);
+		r.sold += result.quantity_sold.get_raw_value();
+		r.gained += result.money_gained.get_raw_value();
+	}
+
+	// Runs one scarce day with orders placed in the given sequence; returns each actor's result.
+	std::array<ActorResult, 30> run_day_in_order(std::array<size_t, 30> const& sequence) {
+		GameRulesManager rules {};
+		GoodMarket market { rules, golden_good };
+		memory::vector<fixed_point_t> map_0(COUNTRIES), map_1(COUNTRIES);
+		TypedSpan<country_index_t, fixed_point_t> span_0 { map_0 };
+		TypedSpan<country_index_t, fixed_point_t> span_1 { map_1 };
+		std::array<memory::vector<fixed_point_t>, GoodMarket::VECTORS_FOR_EXECUTE_ORDERS> vectors;
+		std::array<ActorResult, 30> results {};
+		for (const size_t actor : sequence) {
+			const uint64_t key = actor + 1;
+			if (actor < 20) {
+				// Buyers with uneven quantities and budgets, so rounding remainders matter.
+				const fixed_point_t quantity = fixed_point_t::parse_raw(40000 + 7919 * static_cast<int64_t>(actor));
+				market.add_buy_up_to_order({
+					std::nullopt, quantity, quantity * 3, &results[actor], record_actor_buy, std::nullopt, key
+				});
+			} else {
+				const fixed_point_t quantity = fixed_point_t::parse_raw(30011 + 10477 * static_cast<int64_t>(actor - 20));
+				market.add_market_sell_order({ std::nullopt, quantity, &results[actor], record_actor_sell, std::nullopt, key });
+			}
+		}
+		market.execute_orders(span_0, span_1, vectors);
+		return results;
+	}
+}
+
+TEST_CASE("VicFork determinism: GoodMarket results don't depend on order arrival", "[additions][determinism]") {
+	std::array<size_t, 30> forward {}, backward {}, interleaved {};
+	for (size_t i = 0; i < 30; ++i) {
+		forward[i] = i;
+		backward[i] = 29 - i;
+		interleaved[i] = (i * 7) % 30; // 7 is coprime with 30, so this is a permutation
+	}
+	const std::array<ActorResult, 30> a = run_day_in_order(forward);
+	const std::array<ActorResult, 30> b = run_day_in_order(backward);
+	const std::array<ActorResult, 30> c = run_day_in_order(interleaved);
+	for (size_t i = 0; i < 30; ++i) {
+		CHECK(a[i].bought == b[i].bought);
+		CHECK(a[i].spent == b[i].spent);
+		CHECK(a[i].sold == b[i].sold);
+		CHECK(a[i].gained == b[i].gained);
+		CHECK(a[i].bought == c[i].bought);
+		CHECK(a[i].spent == c[i].spent);
+		CHECK(a[i].sold == c[i].sold);
+		CHECK(a[i].gained == c[i].gained);
+	}
+}

@@ -18,6 +18,8 @@
 #include <openvic-simulation/InstanceManager.hpp>
 #include <openvic-simulation/additions/market/RegionalMarkets.hpp>
 #include <openvic-simulation/economy/GoodInstance.hpp>
+#include <openvic-simulation/map/ProvinceInstance.hpp>
+#include <openvic-simulation/population/Pop.hpp>
 #include <openvic-simulation/country/CountryInstance.hpp>
 #include <openvic-simulation/dataloader/Dataloader.hpp>
 #include <openvic-simulation/economy/GoodDefinition.hpp>
@@ -187,6 +189,42 @@ struct SinkGuard {
 };
 
 static size_t info_count = 0, warning_count = 0, error_count = 0, critical_count = 0;
+// VicFork: fingerprints of the game state, printed every day of the tick test, so two runs can
+// be compared day by day: the first day and part (goods, pop cash, pop sizes, country cash) that
+// differ point at the code that isn't deterministic.
+struct StateHash {
+	uint64_t value = 14695981039346656037ULL;
+	void add(const int64_t raw) {
+		for (int byte = 0; byte < 8; ++byte) {
+			value ^= static_cast<uint64_t>(raw >> (8 * byte)) & 0xFF;
+			value *= 1099511628211ULL;
+		}
+	}
+};
+
+static void log_state_hashes(size_t day, InstanceManager& instance_manager) {
+	StateHash goods, pop_cash, pop_size, country_cash;
+	for (GoodInstance const& good : instance_manager.get_good_instance_manager().get_good_instances()) {
+		goods.add(good.get_price().get_raw_value());
+		goods.add(good.get_total_supply_yesterday().get_raw_value());
+		goods.add(good.get_total_demand_yesterday().get_raw_value());
+		goods.add(good.get_quantity_traded_yesterday().get_raw_value());
+	}
+	for (ProvinceInstance const& province : instance_manager.get_map_instance().get_province_instances()) {
+		for (Pop const& pop : province.get_pops()) {
+			pop_cash.add(pop.get_cash().get_copy_of_value().get_raw_value());
+			pop_size.add(static_cast<int64_t>(type_safe::get(pop.get_size())));
+		}
+	}
+	for (CountryInstance& country : instance_manager.get_country_instance_manager().get_country_instances()) {
+		country_cash.add(country.get_cash_stockpile().load().get_raw_value());
+	}
+	SPDLOG_INFO(
+		"State hash day {}: goods {:016x} pop_cash {:016x} pop_size {:016x} country_cash {:016x}", day, goods.value,
+		pop_cash.value, pop_size.value, country_cash.value
+	);
+}
+
 // VicFork: summarises prices across the regional markets after the tick test.
 static void print_market_report(InstanceManager const& instance_manager) {
 	using namespace OpenVic::additions::market;
@@ -401,6 +439,8 @@ static bool run_headless(
 			max_tick_duration = std::max(max_tick_duration, tick_duration);
 
 			total_tick_duration += tick_duration;
+
+			log_state_hashes(ticks_passed, *game_manager.get_instance_manager());
 
 			print_memory_usage(fmt::format("Tick {} finished", ticks_passed));
 		}

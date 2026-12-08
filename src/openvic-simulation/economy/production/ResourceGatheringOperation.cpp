@@ -2,6 +2,7 @@
 
 #include <type_safe/strong_typedef.hpp>
 
+#include "openvic-simulation/additions/determinism/OrderKey.hpp"
 #include "openvic-simulation/core/object/FixedPoint.hpp"
 #include "openvic-simulation/core/object/FixedPoint/Math.hpp"
 #include "openvic-simulation/country/CountryInstance.hpp"
@@ -169,7 +170,10 @@ void ResourceGatheringOperation::rgo_tick(memory::vector<fixed_point_t>& reusabl
 				output_quantity_yesterday,
 				this,
 				after_sell,
-				std::optional<province_index_t> { location.index } // VicFork: regional markets
+				std::optional<province_index_t> { location.index }, // VicFork: regional markets
+				additions::determinism::order_key(
+					additions::determinism::order_actor_kind::ResourceGatheringOperation, type_safe::get(location.index)
+				)
 			},
 			reusable_vector
 		);

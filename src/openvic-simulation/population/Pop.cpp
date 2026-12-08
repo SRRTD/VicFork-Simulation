@@ -10,6 +10,7 @@
 
 #include <type_safe/strong_typedef.hpp>
 
+#include "openvic-simulation/additions/determinism/OrderKey.hpp"
 #include "openvic-simulation/core/error/ErrorMacros.hpp"
 #include "openvic-simulation/core/object/FixedPoint.hpp"
 #include "openvic-simulation/core/object/FixedPoint/Math.hpp"
@@ -629,6 +630,9 @@ void Pop::pop_tick_without_cleanup(
 		? std::nullopt
 		: std::optional<country_index_t>{country_to_report_economy_nullable->index};
 	const std::optional<province_index_t> province_index_optional { get_location().index }; // VicFork: regional markets
+	const uint64_t sort_key = additions::determinism::order_key( // VicFork: deterministic order processing
+		additions::determinism::order_actor_kind::Pop, type_safe::get(get_location().index), type_safe::get(id_in_province)
+	);
 
 	for (std::size_t i = 0; i < good_count; ++i) {
 		const fixed_point_t max_quantity_to_buy = max_quantity_to_buy_per_good[i];
@@ -646,7 +650,8 @@ void Pop::pop_tick_without_cleanup(
 			money_to_spend,
 			this,
 			after_buy,
-			province_index_optional
+			province_index_optional,
+			sort_key
 		});
 	}
 
@@ -665,7 +670,8 @@ void Pop::pop_tick_without_cleanup(
 				quantity_to_sell,
 				this,
 				after_sell,
-				province_index_optional
+				province_index_optional,
+				sort_key
 			},
 			reusable_vectors[4]
 		);

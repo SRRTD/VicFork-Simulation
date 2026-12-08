@@ -9,6 +9,7 @@
 
 #include <type_safe/strong_typedef.hpp>
 
+#include "openvic-simulation/additions/determinism/OrderKey.hpp"
 #include "openvic-simulation/core/error/ErrorMacros.hpp"
 #include "openvic-simulation/core/object/Date.hpp"
 #include "openvic-simulation/core/object/FixedPoint.hpp"
@@ -2213,7 +2214,8 @@ void CountryInstance::manage_national_stockpile(
 					quantity_to_sell,
 					this,
 					after_sell,
-					capital == nullptr ? std::nullopt : std::optional<province_index_t> { capital->index } // VicFork
+					capital == nullptr ? std::nullopt : std::optional<province_index_t> { capital->index }, // VicFork
+					additions::determinism::order_key(additions::determinism::order_actor_kind::Country, type_safe::get(index))
 				},
 				reusable_vectors[3] //temporarily used here and later used as money_to_spend_per_good
 			);
@@ -2277,7 +2279,8 @@ void CountryInstance::manage_national_stockpile(
 					money_to_spend,
 					this,
 					after_buy,
-					capital == nullptr ? std::nullopt : std::optional<province_index_t> { capital->index } // VicFork
+					capital == nullptr ? std::nullopt : std::optional<province_index_t> { capital->index }, // VicFork
+					additions::determinism::order_key(additions::determinism::order_actor_kind::Country, type_safe::get(index))
 				}
 			);
 		}

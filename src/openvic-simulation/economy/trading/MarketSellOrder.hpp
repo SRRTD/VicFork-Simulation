@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 
 #include "openvic-simulation/economy/trading/SellResult.hpp"
@@ -20,16 +21,20 @@ namespace OpenVic {
 		const fixed_point_t quantity;
 		// VicFork: where the seller is, for regional markets. Optional so upstream callers still compile.
 		const std::optional<province_index_t> province_index_optional;
+		// VicFork: stable identity of the actor (additions/determinism/OrderKey.hpp); markets sort by it.
+		const uint64_t sort_key;
 
 		constexpr GoodMarketSellOrder(
 			const std::optional<country_index_t> new_country_index_optional,
 			const fixed_point_t new_quantity,
 			const actor_t new_actor,
 			const callback_t new_after_trade,
-			const std::optional<province_index_t> new_province_index_optional = std::nullopt
+			const std::optional<province_index_t> new_province_index_optional = std::nullopt,
+			const uint64_t new_sort_key = 0
 		) : country_index_optional { new_country_index_optional },
 			quantity { new_quantity },
 			province_index_optional { new_province_index_optional },
+			sort_key { new_sort_key },
 			actor { new_actor },
 			after_trade { new_after_trade }
 			{}
@@ -49,13 +54,15 @@ namespace OpenVic {
 			const fixed_point_t new_quantity,
 			const actor_t new_actor,
 			const callback_t new_after_trade,
-			const std::optional<province_index_t> new_province_index_optional = std::nullopt
+			const std::optional<province_index_t> new_province_index_optional = std::nullopt,
+			const uint64_t new_sort_key = 0
 		) : GoodMarketSellOrder {
 				new_country_index_optional,
 				new_quantity,
 				new_actor,
 				new_after_trade,
-				new_province_index_optional
+				new_province_index_optional,
+				new_sort_key
 			},
 			good_index { new_good_index }
 			{}

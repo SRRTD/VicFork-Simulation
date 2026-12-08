@@ -145,9 +145,12 @@ void RegionalMarketBridge::execute(GoodInstanceManager& good_instances) {
 	// recomputed them cost ~100 ms a day at Vic2 scale.
 	const size_t line_count = (region_count + 1) * good_count;
 	struct Key {
+		uint64_t actor; // sort_key: who placed the order, independent of thread timing
 		int64_t a, b;
 		size_t index;
-		bool operator<(Key const& o) const { return a != o.a ? a < o.a : b != o.b ? b < o.b : index < o.index; }
+		bool operator<(Key const& o) const {
+			return actor != o.actor ? actor < o.actor : a != o.a ? a < o.a : b != o.b ? b < o.b : index < o.index;
+		}
 	};
 	auto sort_by_line = [line_count](memory::vector<size_t> const& line_of, memory::vector<Key>& keys, memory::vector<size_t>& out) {
 		memory::vector<size_t> start(line_count + 1, 0);
@@ -177,7 +180,7 @@ void RegionalMarketBridge::execute(GoodInstanceManager& good_instances) {
 		for (size_t i = 0; i < buys.size(); ++i) {
 			BuyUpToOrder const& o = buys[i];
 			line_of[i] = region_for(o.province_index_optional) * good_count + type_safe::get(o.good_index);
-			keys[i] = { o.max_quantity.get_raw_value(), o.money_to_spend.get_raw_value(), i };
+			keys[i] = { o.sort_key, o.max_quantity.get_raw_value(), o.money_to_spend.get_raw_value(), i };
 		}
 		sort_by_line(line_of, keys, buy_order);
 		line_of.assign(sells.size(), 0);
@@ -185,7 +188,7 @@ void RegionalMarketBridge::execute(GoodInstanceManager& good_instances) {
 		for (size_t i = 0; i < sells.size(); ++i) {
 			MarketSellOrder const& o = sells[i];
 			line_of[i] = region_for(o.province_index_optional) * good_count + type_safe::get(o.good_index);
-			keys[i] = { o.quantity.get_raw_value(), 0, i };
+			keys[i] = { o.sort_key, o.quantity.get_raw_value(), 0, i };
 		}
 		sort_by_line(line_of, keys, sell_order);
 	}
