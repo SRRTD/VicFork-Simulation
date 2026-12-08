@@ -104,3 +104,42 @@ TEST_CASE("VicFork market baseline", "[benchmarks][benchmark-vicfork-market]") {
 	});
 	ankerl::nanobench::doNotOptimizeAway(sink);
 }
+
+#include "openvic-simulation/additions/market/RegionalMarkets.hpp"
+
+TEST_CASE("VicFork regional markets, 100 regions x 50 goods", "[benchmarks][benchmark-vicfork-market]") {
+	using namespace OpenVic::additions::market;
+	constexpr size_t REGIONS = 100;
+	constexpr size_t GRID = 10; // regions on a 10 x 10 grid, routes to the 4 neighbours
+
+	memory::vector<GoodParams> goods(GOODS);
+	RegionalMarkets markets { REGIONS, goods };
+	Lcg rng { 7 };
+	for (size_t r = 0; r < REGIONS; ++r) {
+		markets.set_market_cash(r, 20000);
+		markets.set_trader_cash(r, 20000);
+		for (size_t g = 0; g < GOODS; ++g) {
+			markets.set_line(r, g, rng.uniform(100, 400), rng.uniform(5, 30));
+		}
+		if (r % GRID + 1 < GRID) {
+			markets.add_route(r, r + 1, 2, rng.uniform(fixed_point_t::_0_10, 2));
+		}
+		if (r + GRID < REGIONS) {
+			markets.add_route(r, r + GRID, 2, rng.uniform(fixed_point_t::_0_10, 2));
+		}
+	}
+
+	ankerl::nanobench::Bench bench;
+	bench.title("VicFork regional markets").relative(false).minEpochIterations(20);
+	// A day: each region buys and sells every good once (standing in for pops, RGOs and artisans,
+	// which will place many orders; the per-order cost is the buy/sell call), then the daily tick.
+	bench.run("1 day: 100 regions x 50 goods, buy + sell + tick", [&] {
+		for (size_t r = 0; r < REGIONS; ++r) {
+			for (size_t g = 0; g < GOODS; ++g) {
+				markets.sell(r, g, rng.uniform(1, 12));
+				markets.buy(r, g, rng.uniform(1, 12), 500);
+			}
+		}
+		markets.daily_tick();
+	});
+}
