@@ -45,6 +45,9 @@ namespace OpenVic {
 		country_to_report_economy_t PROPERTY_RW(country_to_report_economy);
 		artisan_coastal_restriction_t PROPERTY_RW(coastal_restriction_for_artisans);
 		factory_coastal_restriction_t PROPERTY_RW(coastal_restriction_for_factories);
+		// VicFork: trade through regional inventory markets (additions/market) instead of the world market.
+		// Read once when a game starts.
+		bool PROPERTY_RW(use_regional_markets, true);
 
 	public:
 		constexpr bool get_use_optimal_pricing() const {

@@ -169,6 +169,7 @@ void ResourceGatheringOperation::rgo_tick(memory::vector<fixed_point_t>& reusabl
 				output_quantity_yesterday,
 				this,
 				after_sell,
+				std::optional<province_index_t> { location.index } // VicFork: regional markets
 			},
 			reusable_vector
 		);

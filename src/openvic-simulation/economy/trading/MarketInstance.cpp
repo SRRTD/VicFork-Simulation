@@ -1,5 +1,7 @@
 #include "MarketInstance.hpp"
 
+#include "openvic-simulation/additions/market/RegionalMarketBridge.hpp"
+
 #include "openvic-simulation/core/object/FixedPoint.hpp"
 #include "openvic-simulation/defines/CountryDefines.hpp"
 #include "openvic-simulation/economy/GoodDefinition.hpp"
@@ -44,6 +46,11 @@ void MarketInstance::place_buy_up_to_order(BuyUpToOrder&& buy_up_to_order) {
 		return;
 	}
 
+	if (uses_regional_markets()) {
+		regional_market_bridge->place_buy(std::move(buy_up_to_order));
+		return;
+	}
+
 	GoodMarket& good_instance = *good_instance_manager.get_good_instance_by_index(good_index);
 	good_instance.add_buy_up_to_order(std::move(buy_up_to_order));
 }
@@ -74,10 +81,23 @@ void MarketInstance::place_market_sell_order(MarketSellOrder&& market_sell_order
 		return;
 	}
 
+	if (uses_regional_markets()) {
+		regional_market_bridge->place_sell(std::move(market_sell_order), reusable_vector);
+		return;
+	}
+
 	good_instance.add_market_sell_order(std::move(market_sell_order));
 }
 
+bool MarketInstance::uses_regional_markets() const {
+	return regional_market_bridge != nullptr && regional_market_bridge->is_active();
+}
+
 void MarketInstance::execute_orders() {
+	if (uses_regional_markets()) {
+		regional_market_bridge->execute(good_instance_manager);
+		return;
+	}
 	thread_pool.process_good_execute_orders();
 }
 

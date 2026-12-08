@@ -18,16 +18,20 @@ namespace OpenVic {
 		const std::optional<country_index_t> country_index_optional;
 		const fixed_point_t max_quantity;
 		const fixed_point_t money_to_spend;
+		// VicFork: where the buyer is, for regional markets. Optional so upstream callers still compile.
+		const std::optional<province_index_t> province_index_optional;
 
 		constexpr GoodBuyUpToOrder(
 			const std::optional<country_index_t> new_country_index_optional,
 			const fixed_point_t new_max_quantity,
 			const fixed_point_t new_money_to_spend,
 			const actor_t new_actor,
-			const callback_t new_after_trade
+			const callback_t new_after_trade,
+			const std::optional<province_index_t> new_province_index_optional = std::nullopt
 		) : country_index_optional { new_country_index_optional },
 			max_quantity { new_max_quantity },
 			money_to_spend { new_money_to_spend },
+			province_index_optional { new_province_index_optional },
 			actor { new_actor },
 			after_trade { new_after_trade }
 			{}
@@ -52,13 +56,15 @@ namespace OpenVic {
 			const fixed_point_t new_max_quantity,
 			const fixed_point_t new_money_to_spend,
 			const actor_t new_actor,
-			const callback_t new_after_trade
+			const callback_t new_after_trade,
+			const std::optional<province_index_t> new_province_index_optional = std::nullopt
 		) : GoodBuyUpToOrder {
 				new_country_index_optional,
 				new_max_quantity,
 				new_money_to_spend,
 				new_actor,
-				new_after_trade
+				new_after_trade,
+				new_province_index_optional
 			},
 			good_index { new_good_index }
 			{}

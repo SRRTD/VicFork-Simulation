@@ -75,6 +75,8 @@ namespace OpenVic {
 			> reusable_vectors
 		);
 		void on_use_exponential_price_changes_changed();
+		// VicFork: with regional markets on, this good's world figures are what the regions report.
+		void set_from_regional_markets(fixed_point_t new_price, fixed_point_t demand, fixed_point_t supply, fixed_point_t traded);
 		void record_price_history();
 	};
 }

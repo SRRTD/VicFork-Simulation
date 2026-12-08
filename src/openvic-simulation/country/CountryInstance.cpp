@@ -2213,6 +2213,7 @@ void CountryInstance::manage_national_stockpile(
 					quantity_to_sell,
 					this,
 					after_sell,
+					capital == nullptr ? std::nullopt : std::optional<province_index_t> { capital->index } // VicFork
 				},
 				reusable_vectors[3] //temporarily used here and later used as money_to_spend_per_good
 			);
@@ -2275,7 +2276,8 @@ void CountryInstance::manage_national_stockpile(
 					max_quantity_to_buy,
 					money_to_spend,
 					this,
-					after_buy
+					after_buy,
+					capital == nullptr ? std::nullopt : std::optional<province_index_t> { capital->index } // VicFork
 				}
 			);
 		}

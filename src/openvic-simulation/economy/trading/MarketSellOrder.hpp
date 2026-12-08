@@ -18,14 +18,18 @@ namespace OpenVic {
 	public:
 		const std::optional<country_index_t> country_index_optional;
 		const fixed_point_t quantity;
+		// VicFork: where the seller is, for regional markets. Optional so upstream callers still compile.
+		const std::optional<province_index_t> province_index_optional;
 
 		constexpr GoodMarketSellOrder(
 			const std::optional<country_index_t> new_country_index_optional,
 			const fixed_point_t new_quantity,
 			const actor_t new_actor,
-			const callback_t new_after_trade
+			const callback_t new_after_trade,
+			const std::optional<province_index_t> new_province_index_optional = std::nullopt
 		) : country_index_optional { new_country_index_optional },
 			quantity { new_quantity },
+			province_index_optional { new_province_index_optional },
 			actor { new_actor },
 			after_trade { new_after_trade }
 			{}
@@ -44,12 +48,14 @@ namespace OpenVic {
 			const std::optional<country_index_t> new_country_index_optional,
 			const fixed_point_t new_quantity,
 			const actor_t new_actor,
-			const callback_t new_after_trade
+			const callback_t new_after_trade,
+			const std::optional<province_index_t> new_province_index_optional = std::nullopt
 		) : GoodMarketSellOrder {
 				new_country_index_optional,
 				new_quantity,
 				new_actor,
-				new_after_trade
+				new_after_trade,
+				new_province_index_optional
 			},
 			good_index { new_good_index }
 			{}

@@ -4,6 +4,7 @@
 #include "openvic-simulation/console/ConsoleInstance.hpp"
 #include "openvic-simulation/core/stl/containers/TypedSpan.hpp"
 #include "openvic-simulation/misc/GameAction.hpp"
+#include "openvic-simulation/misc/GameRulesManager.hpp"
 #include "openvic-simulation/utility/Logger.hpp"
 
 using namespace OpenVic;
@@ -305,6 +306,14 @@ bool InstanceManager::load_bookmark(Bookmark const& new_bookmark) {
 	OV_ERR_FAIL_COND_V_MSG(!all_has_state, false, "At least one land province has no state");
 
 	update_modifier_sums();
+	if (game_rules_manager.get_use_regional_markets()) {
+		if (regional_market_bridge.initialise(
+			definition_manager.get_map_definition(),
+			definition_manager.get_economy_manager().get_good_definition_manager()
+		)) {
+			market_instance.set_regional_market_bridge(&regional_market_bridge);
+		}
+	}
 	map_instance.initialise_for_new_game(*this);
 	country_instance_manager.update_gamestate(today, map_instance);
 	market_instance.execute_orders();

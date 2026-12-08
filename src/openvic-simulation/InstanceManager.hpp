@@ -4,6 +4,7 @@
 
 #include <function2/function2.hpp>
 
+#include "openvic-simulation/additions/market/RegionalMarketBridge.hpp"
 #include "openvic-simulation/console/ConsoleInstance.hpp"
 #include "openvic-simulation/core/memory/Vector.hpp"
 #include "openvic-simulation/core/object/Date.hpp"
@@ -44,6 +45,8 @@ namespace OpenVic {
 		GameRulesManager const& game_rules_manager;
 		GoodInstanceManager PROPERTY_REF(good_instance_manager);
 		MarketInstance PROPERTY_REF(market_instance);
+		// VicFork addition, used when the use_regional_markets game rule is on.
+		additions::market::RegionalMarketBridge PROPERTY_REF(regional_market_bridge);
 
 		ArtisanalProducerDeps artisanal_producer_deps;
 		CountryInstanceDeps country_instance_deps;

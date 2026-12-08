@@ -628,6 +628,7 @@ void Pop::pop_tick_without_cleanup(
 	const std::optional<country_index_t> country_index_optional = country_to_report_economy_nullable == nullptr
 		? std::nullopt
 		: std::optional<country_index_t>{country_to_report_economy_nullable->index};
+	const std::optional<province_index_t> province_index_optional { get_location().index }; // VicFork: regional markets
 
 	for (std::size_t i = 0; i < good_count; ++i) {
 		const fixed_point_t max_quantity_to_buy = max_quantity_to_buy_per_good[i];
@@ -644,7 +645,8 @@ void Pop::pop_tick_without_cleanup(
 			max_quantity_to_buy,
 			money_to_spend,
 			this,
-			after_buy
+			after_buy,
+			province_index_optional
 		});
 	}
 
@@ -662,7 +664,8 @@ void Pop::pop_tick_without_cleanup(
 				country_index_optional,
 				quantity_to_sell,
 				this,
-				after_sell
+				after_sell,
+				province_index_optional
 			},
 			reusable_vectors[4]
 		);

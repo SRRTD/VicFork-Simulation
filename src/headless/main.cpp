@@ -15,6 +15,9 @@
 #include <openvic-simulation/core/memory/MemoryTracker.hpp>
 #include <openvic-simulation/core/memory/Vector.hpp>
 #include <openvic-simulation/GameManager.hpp>
+#include <openvic-simulation/InstanceManager.hpp>
+#include <openvic-simulation/additions/market/RegionalMarkets.hpp>
+#include <openvic-simulation/economy/GoodInstance.hpp>
 #include <openvic-simulation/country/CountryInstance.hpp>
 #include <openvic-simulation/dataloader/Dataloader.hpp>
 #include <openvic-simulation/economy/GoodDefinition.hpp>
@@ -44,9 +47,11 @@ inline static void print_memory_usage( //
 }
 
 static void print_help(FILE* file, std::string_view program_name) {
-	fmt::println(file, "Usage: {} [-h] [-t] [-b <path>] [path]+", program_name);
+	fmt::println(file, "Usage: {} [-h] [-t] [-u] [-d <days>] [-b <path>] [path]+", program_name);
 	fmt::println(file, "    -h : Print this help message and exit the program.");
 	fmt::println(file, "    -t : Run tests after loading defines.");
+	fmt::println(file, "    -u : Use upstream's world market instead of VicFork's regional markets.");
+	fmt::println(file, "    -d : Number of days to run in the tick test (default 10), followed by a market report.");
 	fmt::println(file, "    -b : Use the following path as the base directory (instead of searching for one).");
 	fmt::println(file, "    -s : Use the following path as a hint to search for a base directory.");
 	fmt::println(
@@ -182,7 +187,48 @@ struct SinkGuard {
 };
 
 static size_t info_count = 0, warning_count = 0, error_count = 0, critical_count = 0;
-static bool run_headless(fs::path const& root, memory::vector<memory::string>& mods, bool run_tests) {
+// VicFork: summarises prices across the regional markets after the tick test.
+static void print_market_report(InstanceManager const& instance_manager) {
+	using namespace OpenVic::additions::market;
+	GoodInstanceManager const& goods = instance_manager.get_good_instance_manager();
+	RegionalMarkets const* markets = instance_manager.get_regional_market_bridge().get_markets();
+	if (markets == nullptr || !instance_manager.get_market_instance().uses_regional_markets()) {
+		SPDLOG_INFO("===== Market report (world market) =====");
+		for (GoodInstance const& good : goods.get_good_instances()) {
+			SPDLOG_INFO(
+				"\t{}: price {} (base {}), supply {}, demand {}, traded {}", good.good_definition, good.get_price(),
+				good.good_definition.base_price, good.get_total_supply_yesterday(), good.get_total_demand_yesterday(),
+				good.get_quantity_traded_yesterday()
+			);
+		}
+		return;
+	}
+	const size_t regions = markets->get_region_count();
+	SPDLOG_INFO("===== Market report ({} regional markets incl. sea hub) =====", regions);
+	for (GoodInstance const& good : goods.get_good_instances()) {
+		const size_t g = type_safe::get(good.good_definition.index);
+		fixed_point_t lo = fixed_point_t::usable_max, hi = 0, stock = 0;
+		size_t active = 0;
+		for (size_t r = 0; r < regions; ++r) {
+			if (markets->get_throughput(r, g) <= 0) {
+				continue;
+			}
+			++active;
+			lo = std::min(lo, markets->get_mid(r, g));
+			hi = std::max(hi, markets->get_mid(r, g));
+			stock += markets->get_stock(r, g);
+		}
+		SPDLOG_INFO(
+			"\t{}: world {} (base {}), regional mid {}..{} across {} trading regions, stock {}, supply {}, demand {}, traded {}",
+			good.good_definition, good.get_price(), good.good_definition.base_price, active > 0 ? lo : fixed_point_t::_0, hi,
+			active, stock, good.get_total_supply_yesterday(), good.get_total_demand_yesterday(), good.get_quantity_traded_yesterday()
+		);
+	}
+}
+
+static bool run_headless(
+	fs::path const& root, memory::vector<memory::string>& mods, bool run_tests, bool upstream_market, size_t tick_count
+) {
 	bool ret = true;
 	Dataloader::path_vector_t roots = { root };
 	Dataloader::path_vector_t replace_paths = {};
@@ -241,6 +287,8 @@ static bool run_headless(fs::path const& root, memory::vector<memory::string>& m
 		testing.report_results();
 		SPDLOG_INFO("Testing Executed");
 	}
+
+	game_manager.get_game_rules_manager_mutable().set_use_regional_markets(!upstream_market);
 
 	SPDLOG_INFO("===== Setting up instance... =====");
 	ret &= game_manager.setup_instance(
@@ -324,7 +372,7 @@ static bool run_headless(fs::path const& root, memory::vector<memory::string>& m
 	}
 
 	if (ret) {
-		static constexpr size_t TICK_COUNT = 10;
+		const size_t TICK_COUNT = tick_count;
 
 		SPDLOG_INFO("===== Game Tick test... =====");
 		size_t ticks_passed = 0;
@@ -366,6 +414,10 @@ static bool run_headless(fs::path const& root, memory::vector<memory::string>& m
 		}
 	}
 
+	if (game_manager.get_instance_manager() != nullptr) {
+		print_market_report(*game_manager.get_instance_manager());
+	}
+
 	SPDLOG_INFO("===== Ending game session... =====");
 	ret &= game_manager.end_game_session();
 
@@ -384,6 +436,8 @@ int main(int argc, char const* argv[]) {
 	memory::vector<memory::string> mods;
 	mods.reserve(argc);
 	bool run_tests = false;
+	bool upstream_market = false;
+	size_t tick_count = 10;
 	int argn = 0;
 
 	/* Reads the next argument and converts it to a path via path_transform. If reading or converting fails, an error
@@ -419,6 +473,15 @@ int main(int argc, char const* argv[]) {
 			return 0;
 		} else if (strcmp(arg, "-t") == 0) {
 			run_tests = true;
+		} else if (strcmp(arg, "-u") == 0) {
+			upstream_market = true;
+		} else if (strcmp(arg, "-d") == 0) {
+			if (++argn >= argc || std::atoi(argv[argn]) < 2) {
+				fmt::println(stderr, "-d needs a number of days, at least 2.");
+				print_help(stderr, program_name);
+				return -1;
+			}
+			tick_count = static_cast<size_t>(std::atoi(argv[argn]));
 		} else if (strcmp(arg, "-b") == 0) {
 			if (!_read("-b", "base directory", std::identity {})) {
 				return -1;
@@ -445,7 +508,7 @@ int main(int argc, char const* argv[]) {
 
 	SPDLOG_INFO("!!! HEADLESS SIMULATION START !!!");
 
-	const bool ret = run_headless(root, mods, run_tests);
+	const bool ret = run_headless(root, mods, run_tests, upstream_market, tick_count);
 
 	SPDLOG_INFO("!!! HEADLESS SIMULATION END !!!");
 

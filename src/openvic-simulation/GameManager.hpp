@@ -39,6 +39,11 @@ namespace OpenVic {
 		);
 		~GameManager();
 
+		// VicFork: lets front ends change rules before a game starts.
+		inline constexpr GameRulesManager& get_game_rules_manager_mutable() {
+			return game_rules_manager;
+		}
+
 		inline constexpr InstanceManager* get_instance_manager() {
 			return instance_manager ? &*instance_manager : nullptr;
 		}

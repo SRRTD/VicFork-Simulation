@@ -465,6 +465,19 @@ void GoodMarket::execute_buy_orders(
 	}
 }
 
+void GoodMarket::set_from_regional_markets(
+	const fixed_point_t new_price, const fixed_point_t demand, const fixed_point_t supply, const fixed_point_t traded
+) {
+	price_change_yesterday = new_price - price;
+	total_demand_yesterday = demand;
+	total_supply_yesterday = supply;
+	quantity_traded_yesterday = traded;
+	if (new_price > 0 && new_price != price) {
+		price = new_price;
+		update_next_price_limits();
+	}
+}
+
 void GoodMarket::record_price_history() {
 	price_history.push_back(price);
 }
