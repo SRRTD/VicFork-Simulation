@@ -5,6 +5,7 @@
 
 #include <type_safe/strong_typedef.hpp>
 
+#include "openvic-simulation/additions/determinism/MoveableSpinMutex.hpp"
 #include "openvic-simulation/core/memory/Vector.hpp"
 #include "openvic-simulation/core/object/FixedPoint.hpp"
 #include "openvic-simulation/core/object/FixedPoint/Atomic.hpp"
@@ -138,6 +139,10 @@ namespace OpenVic {
 		}
 		fixed_point_t get_unemployment_fraction() const;
 	private:
+		// VicFork: market callbacks for different goods run on different threads and add to the
+		// plain (non-atomic) income and expense fields below; this lock stops lost updates, which
+		// made identical runs diverge (artisans then picked different production types).
+		additions::determinism::moveable_spin_mutex money_lock;
 		fixed_point_t PROPERTY(income);
 		fixed_point_t PROPERTY(savings);
 		moveable_atomic_fixed_point_t PROPERTY(cash);

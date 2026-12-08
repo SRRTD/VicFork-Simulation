@@ -213,6 +213,8 @@ static void log_state_hashes(size_t day, InstanceManager& instance_manager) {
 	for (ProvinceInstance const& province : instance_manager.get_map_instance().get_province_instances()) {
 		for (Pop const& pop : province.get_pops()) {
 			pop_cash.add(pop.get_cash().get_copy_of_value().get_raw_value());
+			pop_cash.add(pop.get_income().get_raw_value());
+			pop_cash.add(pop.get_artisanal_revenue().get_raw_value());
 			pop_size.add(static_cast<int64_t>(type_safe::get(pop.get_size())));
 		}
 	}

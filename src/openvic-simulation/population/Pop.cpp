@@ -2,6 +2,7 @@
 
 #include <concepts> // IWYU pragma: keep for lambda
 #include <cstddef>
+#include <mutex>
 #include <cstdint>
 #include <optional>
 #include <ranges>
@@ -332,6 +333,7 @@ void Pop::add_artisanal_revenue(const fixed_point_t revenue) {
 		return;
 	}
 
+	const std::lock_guard<additions::determinism::moveable_spin_mutex> guard { money_lock }; // VicFork
 	fixed_point_t income;
 	if constexpr (IsTaxable) {
 		if (OV_unlikely(!artisanal_producer_optional.has_value())) {
@@ -349,7 +351,9 @@ void Pop::add_artisanal_revenue(const fixed_point_t revenue) {
 	}
 
 	artisanal_revenue += revenue;
-	income += income;
+	// VicFork fix: upstream wrote `income += income`, which doubled the local (shadowing the
+	// member), credited cash twice and never recorded the income.
+	this->income += income;
 	cash += income;
 }
 template void Pop::add_artisanal_revenue<true>(const fixed_point_t revenue);
@@ -367,6 +371,7 @@ template void Pop::add_artisanal_revenue<false>(const fixed_point_t revenue);
 			spdlog::error_s("Adding negative " #name " of {} to pop. Context{}", amount, get_pop_context_text()); \
 			return; \
 		} \
+		const std::lock_guard<additions::determinism::moveable_spin_mutex> guard { money_lock }; /* VicFork */ \
 		pay_income_tax(amount); \
 		name += amount; \
 		income += amount; \
@@ -384,6 +389,7 @@ OV_DO_FOR_ALL_TYPES_OF_POP_INCOME(DEFINE_ADD_INCOME_FUNCTIONS)
 			} \
 			return; \
 		} \
+		const std::lock_guard<additions::determinism::moveable_spin_mutex> guard { money_lock }; /* VicFork */ \
 		name += amount; \
 		const fixed_point_t expenses_copy = expenses += amount; \
 		if (OV_unlikely(expenses_copy < 0)) { \
