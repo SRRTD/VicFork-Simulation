@@ -88,6 +88,8 @@ namespace OpenVic {
 
 	public:
 		const pop_id_in_province_t id_in_province;
+		// VicFork determinism probe: FNV-1a over this pop's economic state, including private fields.
+		[[nodiscard]] uint64_t vicfork_state_hash() const;
 
 	private:
 		MarketInstance& market_instance;

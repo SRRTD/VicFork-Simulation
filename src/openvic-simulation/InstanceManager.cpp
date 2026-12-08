@@ -1,6 +1,7 @@
 #include "InstanceManager.hpp"
 
 #include "openvic-simulation/DefinitionManager.hpp"
+#include "openvic-simulation/additions/determinism/StateProbe.hpp"
 #include "openvic-simulation/console/ConsoleInstance.hpp"
 #include "openvic-simulation/core/stl/containers/TypedSpan.hpp"
 #include "openvic-simulation/misc/GameAction.hpp"
@@ -189,10 +190,16 @@ void InstanceManager::tick() {
 	SPDLOG_INFO("Tick: {}", today);
 
 	// Tick...
+	using additions::determinism::log_state_probe; // VicFork: no-op unless the probe is enabled
+	log_state_probe(*this, "start");
 	country_instance_manager.country_manager_tick_before_map();
+	log_state_probe(*this, "after_country_before_map");
 	map_instance.map_tick();
+	log_state_probe(*this, "after_map");
 	market_instance.execute_orders();
+	log_state_probe(*this, "after_market");
 	country_instance_manager.country_manager_tick_after_map();
+	log_state_probe(*this, "after_country_after_map");
 	unit_instance_manager.tick();
 
 	if (today.is_month_start()) {

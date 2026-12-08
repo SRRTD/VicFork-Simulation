@@ -812,3 +812,47 @@ bool Pop::try_recruit_understrength() {
 	++regiment_count;
 	return true;
 }
+
+
+// VicFork determinism probe.
+uint64_t Pop::vicfork_state_hash() const {
+	uint64_t hash = 14695981039346656037ULL;
+	const auto add = [&hash](const int64_t raw) {
+		for (int byte = 0; byte < 8; ++byte) {
+			hash ^= static_cast<uint64_t>(raw >> (8 * byte)) & 0xFF;
+			hash *= 1099511628211ULL;
+		}
+	};
+	add(cash.get_copy_of_value().get_raw_value());
+	add(expenses.get_copy_of_value().get_raw_value());
+	add(yesterdays_import_value.get_copy_of_value().get_raw_value());
+	add(income.get_raw_value());
+	add(savings.get_raw_value());
+	add(artisanal_revenue.get_raw_value());
+	add(cash_allocated_for_artisanal_spending.get_raw_value());
+	add(static_cast<int64_t>(type_safe::get(employed)));
+	#define HASH_MONEY(name) add(name.get_raw_value());
+	OV_DO_FOR_ALL_TYPES_OF_POP_INCOME(HASH_MONEY)
+	OV_DO_FOR_ALL_TYPES_OF_POP_EXPENSES(HASH_MONEY)
+	#undef HASH_MONEY
+	#define HASH_NEEDS(need_category) \
+		add(need_category##_needs_acquired_quantity.get_copy_of_value().get_raw_value()); \
+		add(need_category##_needs_desired_quantity.get_copy_of_value().get_raw_value()); \
+		for (auto const& [good, quantity] : need_category##_needs) { \
+			add(static_cast<int64_t>(type_safe::get(good))); \
+			add(quantity.get_raw_value()); \
+		}
+	OV_DO_FOR_ALL_NEED_CATEGORIES(HASH_NEEDS)
+	#undef HASH_NEEDS
+	if (artisanal_producer_optional.has_value()) {
+		ArtisanalProducer const& artisan = *artisanal_producer_optional;
+		add(artisan.get_current_production().get_raw_value());
+		add(artisan.get_costs_of_production().get_raw_value());
+		ProductionType const* production_type = artisan.get_production_type_nullable();
+		add(production_type == nullptr ? -1 : static_cast<int64_t>(std::hash<std::string_view>{}(production_type->get_identifier())));
+		for (auto const& [good, quantity] : artisan.get_stockpile()) {
+			add(quantity.get_raw_value());
+		}
+	}
+	return hash;
+}

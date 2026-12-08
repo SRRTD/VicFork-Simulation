@@ -41,6 +41,12 @@ namespace OpenVic {
 		fixed_point_t PROPERTY(current_production);
 		fixed_point_t PROPERTY(costs_of_production);
 
+	public:
+		// VicFork determinism probe: read-only view of the stockpile.
+		[[nodiscard]] IndexedFlatMap<GoodDefinition, fixed_point_t> const& get_stockpile() const { return stockpile; }
+
+	private:
+
 		void set_production_type(ProductionType const* const new_production_type);
 		ProductionType const* pick_production_type(
 			Pop& pop,

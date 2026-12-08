@@ -17,6 +17,7 @@
 #include <openvic-simulation/GameManager.hpp>
 #include <openvic-simulation/InstanceManager.hpp>
 #include <openvic-simulation/additions/market/RegionalMarkets.hpp>
+#include <openvic-simulation/additions/determinism/StateProbe.hpp>
 #include <openvic-simulation/economy/GoodInstance.hpp>
 #include <openvic-simulation/map/ProvinceInstance.hpp>
 #include <openvic-simulation/population/Pop.hpp>
@@ -53,6 +54,7 @@ static void print_help(FILE* file, std::string_view program_name) {
 	fmt::println(file, "    -h : Print this help message and exit the program.");
 	fmt::println(file, "    -t : Run tests after loading defines.");
 	fmt::println(file, "    -u : Use upstream's world market instead of VicFork's regional markets.");
+	fmt::println(file, "    -p : Log state fingerprints at each phase of every tick (determinism checks).");
 	fmt::println(file, "    -d : Number of days to run in the tick test (default 10), followed by a market report.");
 	fmt::println(file, "    -b : Use the following path as the base directory (instead of searching for one).");
 	fmt::println(file, "    -s : Use the following path as a hint to search for a base directory.");
@@ -525,6 +527,8 @@ int main(int argc, char const* argv[]) {
 			return 0;
 		} else if (strcmp(arg, "-t") == 0) {
 			run_tests = true;
+		} else if (strcmp(arg, "-p") == 0) {
+			OpenVic::additions::determinism::set_state_probe_enabled(true);
 		} else if (strcmp(arg, "-u") == 0) {
 			upstream_market = true;
 		} else if (strcmp(arg, "-d") == 0) {
