@@ -1,6 +1,7 @@
 #include "RegionalMarketBridge.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <mutex>
 #include <numeric>
 #include <utility>
@@ -126,6 +127,15 @@ void RegionalMarketBridge::execute(GoodInstanceManager& good_instances) {
 		return;
 	}
 	const size_t good_count = markets->get_good_count();
+	using clock = std::chrono::steady_clock;
+	auto lap = [last = clock::now()](uint64_t& into) mutable {
+		const clock::time_point now = clock::now();
+		into += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now - last).count());
+		last = now;
+	};
+	++timings.days;
+	timings.buy_orders += buys.size();
+	timings.sell_orders += sells.size();
 
 	// Orders arrive from many threads in no fixed order. Sort them by content so the pooled
 	// clearing sees the same sequence on every run.
@@ -145,6 +155,8 @@ void RegionalMarketBridge::execute(GoodInstanceManager& good_instances) {
 	std::stable_sort(sell_order.begin(), sell_order.end(), [&](size_t a, size_t b) { return sell_key(a) < sell_key(b); });
 
 	// The setup pass runs before anyone has placed an order; wait for a day with orders.
+	lap(timings.sort_ns);
+
 	if (!bootstrapped && (!buys.empty() || !sells.empty())) {
 		bootstrap();
 	}
@@ -168,6 +180,7 @@ void RegionalMarketBridge::execute(GoodInstanceManager& good_instances) {
 		}
 	}
 	markets->clear_orders();
+	lap(timings.clear_ns);
 
 	memory::vector<fixed_point_t> reusable_vector;
 	for (const size_t i : sell_order) {
@@ -177,6 +190,11 @@ void RegionalMarketBridge::execute(GoodInstanceManager& good_instances) {
 			continue;
 		}
 		const Fill fill = markets->get_sell_result(sell_tickets[i]);
+		if (fill.units <= 0) {
+			// Upstream reports an empty fill this way, and pops warn about zero amounts otherwise.
+			o.call_after_trade(SellResult::no_sales_result(o.good_index), reusable_vector);
+			continue;
+		}
 		o.call_after_trade({ o.good_index, fill.units, fill.money }, reusable_vector);
 	}
 	for (const size_t i : buy_order) {
@@ -186,14 +204,20 @@ void RegionalMarketBridge::execute(GoodInstanceManager& good_instances) {
 			continue;
 		}
 		const Fill fill = markets->get_buy_result(buy_tickets[i]);
+		if (fill.units <= 0) {
+			o.call_after_trade(BuyResult::no_purchase_result(o.good_index));
+			continue;
+		}
 		traded[type_safe::get(o.good_index)] += fill.units;
 		// Imports are not tracked yet (phase 2), so no tariff is charged.
 		o.call_after_trade({ o.good_index, fill.units, fill.money, fixed_point_t::_0 });
 	}
 	buys.clear();
 	sells.clear();
+	lap(timings.callbacks_ns);
 
 	markets->daily_tick();
+	lap(timings.tick_ns);
 
 	// World figures per good: the throughput-weighted mean of regional mid prices.
 	for (size_t g = 0; g < good_count; ++g) {
@@ -207,6 +231,7 @@ void RegionalMarketBridge::execute(GoodInstanceManager& good_instances) {
 		const fixed_point_t price = weight > 0 ? weighted / weight : instance.get_price();
 		instance.set_from_regional_markets(price, demand[g], supply[g], traded[g]);
 	}
+	lap(timings.publish_ns);
 }
 
 void RegionalMarketBridge::bootstrap() {

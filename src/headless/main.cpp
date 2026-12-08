@@ -203,6 +203,16 @@ static void print_market_report(InstanceManager const& instance_manager) {
 		}
 		return;
 	}
+	BridgeTimings const& t = instance_manager.get_regional_market_bridge().get_timings();
+	if (t.days > 0) {
+		const auto per_day_ms = [&t](uint64_t ns) { return static_cast<double>(ns) / 1e6 / static_cast<double>(t.days); };
+		SPDLOG_INFO(
+			"Regional market time per day over {} days: sort {:.2f} ms, clear {:.2f} ms, callbacks {:.2f} ms, tick {:.2f} ms, "
+			"publish {:.2f} ms; orders per day: {} buys, {} sells",
+			t.days, per_day_ms(t.sort_ns), per_day_ms(t.clear_ns), per_day_ms(t.callbacks_ns), per_day_ms(t.tick_ns),
+			per_day_ms(t.publish_ns), t.buy_orders / t.days, t.sell_orders / t.days
+		);
+	}
 	const size_t regions = markets->get_region_count();
 	SPDLOG_INFO("===== Market report ({} regional markets incl. sea hub) =====", regions);
 	for (GoodInstance const& good : goods.get_good_instances()) {

@@ -41,6 +41,12 @@ namespace OpenVic::additions::market {
 		fixed_point_t bootstrap_cover_days = 30;
 	};
 
+	// Wall-clock time spent in each phase of execute(), summed over days. Diagnostics only.
+	struct BridgeTimings {
+		uint64_t sort_ns = 0, clear_ns = 0, callbacks_ns = 0, tick_ns = 0, publish_ns = 0;
+		size_t days = 0, buy_orders = 0, sell_orders = 0;
+	};
+
 	class RegionalMarketBridge {
 	public:
 		RegionalMarketBridge() = default;
@@ -59,6 +65,7 @@ namespace OpenVic::additions::market {
 		[[nodiscard]] size_t get_region_count() const { return region_count; }
 		[[nodiscard]] std::optional<size_t> get_region_of(province_index_t province) const;
 		[[nodiscard]] RegionalMarkets const* get_markets() const { return markets.get(); }
+		[[nodiscard]] BridgeTimings const& get_timings() const { return timings; }
 
 	private:
 		std::unique_ptr<RegionalMarkets> markets;
@@ -67,6 +74,7 @@ namespace OpenVic::additions::market {
 		memory::vector<int32_t> province_to_region;
 		memory::vector<fixed_point_t> base_prices;
 		bool bootstrapped = false;
+		BridgeTimings timings;
 
 		spin_mutex lock;
 		memory::vector<BuyUpToOrder> buys;

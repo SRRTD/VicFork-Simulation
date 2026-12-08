@@ -89,11 +89,14 @@ namespace {
 			// Demand swings with a 20-day cycle so prices move both ways.
 			const fixed_point_t demand_scale = (day / 10) % 2 == 0 ? fixed_point_t::_0_50 : fixed_point_t { 3 };
 			for (int i = 0; i < 40; ++i) {
+				// Draw into locals first: MSVC does not evaluate braced-init-lists left to right.
 				const fixed_point_t quantity = rng.uniform(fixed_point_t::_0_10, 2) * demand_scale;
+				const country_index_t buyer { static_cast<size_t>(rng.next() % COUNTRIES) };
+				const fixed_point_t price = rng.uniform(1, 5);
 				market.add_buy_up_to_order({
-					std::optional<country_index_t> { country_index_t(rng.next() % COUNTRIES) },
+					std::optional<country_index_t> { buyer },
 					quantity,
-					quantity * rng.uniform(1, 5),
+					quantity * price,
 					&actor,
 					record_buy
 				});
@@ -102,7 +105,8 @@ namespace {
 				const std::optional<country_index_t> country = i % 5 == 0
 					? std::nullopt
 					: std::optional<country_index_t> { country_index_t(rng.next() % COUNTRIES) };
-				market.add_market_sell_order({ country, rng.uniform(fixed_point_t::_0_10, 3), &actor, record_sell });
+				const fixed_point_t quantity = rng.uniform(fixed_point_t::_0_10, 3);
+				market.add_market_sell_order({ country, quantity, &actor, record_sell });
 			}
 			market.execute_orders(span_0, span_1, vectors);
 			hash.add(market.get_price().get_raw_value());
