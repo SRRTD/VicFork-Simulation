@@ -21,9 +21,9 @@
 // artisans and national stockpiles work unchanged.
 //
 // Known simplifications of this first build, all to be replaced:
-// - On the first day each market is stocked with 30 days of the larger of its demand and supply,
-//   and its merchants and traders get 30 days of turnover in cash. That money and those goods are
-//   created, not taken from anyone.
+// - On the first day each market is stocked with 30 days of its supply, and its merchants and
+//   traders get 30 days of turnover in cash. That money and those goods are created, not taken
+//   from anyone.
 // - Imports are reported as zero, so tariffs collect nothing (counter taxes are phase 2).
 // - Carriage is a flat rate per map distance; railways and steamships don't change it yet.
 namespace OpenVic {

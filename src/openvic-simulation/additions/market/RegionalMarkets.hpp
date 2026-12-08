@@ -44,6 +44,9 @@ namespace OpenVic::additions::market {
 		fixed_point_t petty_intensity = 2;                                    // GP petty_intensity
 		fixed_point_t storage_cover = 4;                                      // GP storage_cover
 		fixed_point_t route_stock_share = fixed_point_t::_0_25;               // GP: a quarter per route
+		// Pooled buys worth less than this get nothing: dust fills round to zero cost when buyers
+		// split them (VicFork; GP has no pooling).
+		fixed_point_t min_fill_money = fixed_point_t::parse_raw(128);         // ~0.002
 	};
 
 	struct Fill {

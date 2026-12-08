@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <atomic>
+#include <thread>
 #include <mutex>
 #include <numeric>
 #include <utility>
@@ -138,23 +140,55 @@ void RegionalMarketBridge::execute(GoodInstanceManager& good_instances) {
 	timings.sell_orders += sells.size();
 
 	// Orders arrive from many threads in no fixed order. Sort them by content so the pooled
-	// clearing sees the same sequence on every run.
-	memory::vector<size_t> buy_order(buys.size()), sell_order(sells.size());
-	std::iota(buy_order.begin(), buy_order.end(), 0);
-	std::iota(sell_order.begin(), sell_order.end(), 0);
-	auto buy_key = [this](size_t i) {
-		BuyUpToOrder const& o = buys[i];
-		return std::tuple { region_for(o.province_index_optional), type_safe::get(o.good_index),
-			o.max_quantity.get_raw_value(), o.money_to_spend.get_raw_value() };
+	// clearing sees the same sequence on every run: bucket by line with a counting sort, then
+	// order each bucket by quantity and budget. Keys are computed once; a comparator that
+	// recomputed them cost ~100 ms a day at Vic2 scale.
+	const size_t line_count = (region_count + 1) * good_count;
+	struct Key {
+		int64_t a, b;
+		size_t index;
+		bool operator<(Key const& o) const { return a != o.a ? a < o.a : b != o.b ? b < o.b : index < o.index; }
 	};
-	auto sell_key = [this](size_t i) {
-		MarketSellOrder const& o = sells[i];
-		return std::tuple { region_for(o.province_index_optional), type_safe::get(o.good_index), o.quantity.get_raw_value() };
+	auto sort_by_line = [line_count](memory::vector<size_t> const& line_of, memory::vector<Key>& keys, memory::vector<size_t>& out) {
+		memory::vector<size_t> start(line_count + 1, 0);
+		for (const size_t l : line_of) {
+			++start[l + 1];
+		}
+		for (size_t l = 0; l < line_count; ++l) {
+			start[l + 1] += start[l];
+		}
+		memory::vector<Key> sorted(keys.size());
+		memory::vector<size_t> cursor(start.begin(), start.end() - 1);
+		for (size_t i = 0; i < keys.size(); ++i) {
+			sorted[cursor[line_of[i]]++] = keys[i];
+		}
+		for (size_t l = 0; l < line_count; ++l) {
+			std::sort(sorted.begin() + start[l], sorted.begin() + start[l + 1]);
+		}
+		out.resize(sorted.size());
+		for (size_t i = 0; i < sorted.size(); ++i) {
+			out[i] = sorted[i].index;
+		}
 	};
-	std::stable_sort(buy_order.begin(), buy_order.end(), [&](size_t a, size_t b) { return buy_key(a) < buy_key(b); });
-	std::stable_sort(sell_order.begin(), sell_order.end(), [&](size_t a, size_t b) { return sell_key(a) < sell_key(b); });
-
-	// The setup pass runs before anyone has placed an order; wait for a day with orders.
+	memory::vector<size_t> buy_order, sell_order;
+	{
+		memory::vector<size_t> line_of(buys.size());
+		memory::vector<Key> keys(buys.size());
+		for (size_t i = 0; i < buys.size(); ++i) {
+			BuyUpToOrder const& o = buys[i];
+			line_of[i] = region_for(o.province_index_optional) * good_count + type_safe::get(o.good_index);
+			keys[i] = { o.max_quantity.get_raw_value(), o.money_to_spend.get_raw_value(), i };
+		}
+		sort_by_line(line_of, keys, buy_order);
+		line_of.assign(sells.size(), 0);
+		keys.resize(sells.size());
+		for (size_t i = 0; i < sells.size(); ++i) {
+			MarketSellOrder const& o = sells[i];
+			line_of[i] = region_for(o.province_index_optional) * good_count + type_safe::get(o.good_index);
+			keys[i] = { o.quantity.get_raw_value(), 0, i };
+		}
+		sort_by_line(line_of, keys, sell_order);
+	}
 	lap(timings.sort_ns);
 
 	if (!bootstrapped && (!buys.empty() || !sells.empty())) {
@@ -182,35 +216,50 @@ void RegionalMarketBridge::execute(GoodInstanceManager& good_instances) {
 	markets->clear_orders();
 	lap(timings.clear_ns);
 
-	memory::vector<fixed_point_t> reusable_vector;
+	// Answer each order through its callback. Goods run in parallel, as upstream's per-good
+	// clearing does, so the callbacks see the same concurrency they were written for; within a
+	// good the order is the sorted one.
+	memory::vector<memory::vector<size_t>> sells_by_good(good_count), buys_by_good(good_count);
 	for (const size_t i : sell_order) {
-		MarketSellOrder const& o = sells[i];
-		if (sell_tickets[i] == SIZE_MAX) {
-			o.call_after_trade(SellResult::no_sales_result(o.good_index), reusable_vector);
-			continue;
-		}
-		const Fill fill = markets->get_sell_result(sell_tickets[i]);
-		if (fill.units <= 0) {
-			// Upstream reports an empty fill this way, and pops warn about zero amounts otherwise.
-			o.call_after_trade(SellResult::no_sales_result(o.good_index), reusable_vector);
-			continue;
-		}
-		o.call_after_trade({ o.good_index, fill.units, fill.money }, reusable_vector);
+		sells_by_good[type_safe::get(sells[i].good_index)].push_back(i);
 	}
 	for (const size_t i : buy_order) {
-		BuyUpToOrder const& o = buys[i];
-		if (buy_tickets[i] == SIZE_MAX) {
-			o.call_after_trade(BuyResult::no_purchase_result(o.good_index));
-			continue;
+		buys_by_good[type_safe::get(buys[i].good_index)].push_back(i);
+	}
+	std::atomic<size_t> next_good { 0 };
+	auto answer_goods = [&]() {
+		memory::vector<fixed_point_t> reusable_vector;
+		for (size_t g = next_good++; g < good_count; g = next_good++) {
+			for (const size_t i : sells_by_good[g]) {
+				MarketSellOrder const& o = sells[i];
+				const Fill fill = sell_tickets[i] == SIZE_MAX ? Fill {} : markets->get_sell_result(sell_tickets[i]);
+				if (fill.units <= 0) {
+					// Upstream reports an empty fill this way, and pops warn about zero amounts otherwise.
+					o.call_after_trade(SellResult::no_sales_result(o.good_index), reusable_vector);
+					continue;
+				}
+				o.call_after_trade({ o.good_index, fill.units, fill.money }, reusable_vector);
+			}
+			for (const size_t i : buys_by_good[g]) {
+				BuyUpToOrder const& o = buys[i];
+				const Fill fill = buy_tickets[i] == SIZE_MAX ? Fill {} : markets->get_buy_result(buy_tickets[i]);
+				if (fill.units <= 0 || fill.money <= 0) {
+					o.call_after_trade(BuyResult::no_purchase_result(o.good_index));
+					continue;
+				}
+				traded[g] += fill.units;
+				// Imports are not tracked yet (phase 2), so no tariff is charged.
+				o.call_after_trade({ o.good_index, fill.units, fill.money, fixed_point_t::_0 });
+			}
 		}
-		const Fill fill = markets->get_buy_result(buy_tickets[i]);
-		if (fill.units <= 0) {
-			o.call_after_trade(BuyResult::no_purchase_result(o.good_index));
-			continue;
+	};
+	const size_t worker_count = std::min<size_t>(good_count, std::max(1u, std::thread::hardware_concurrency()));
+	{
+		memory::vector<std::jthread> workers;
+		for (size_t w = 1; w < worker_count; ++w) {
+			workers.emplace_back(answer_goods);
 		}
-		traded[type_safe::get(o.good_index)] += fill.units;
-		// Imports are not tracked yet (phase 2), so no tariff is charged.
-		o.call_after_trade({ o.good_index, fill.units, fill.money, fixed_point_t::_0 });
+		answer_goods();
 	}
 	buys.clear();
 	sells.clear();
@@ -235,8 +284,8 @@ void RegionalMarketBridge::execute(GoodInstanceManager& good_instances) {
 }
 
 void RegionalMarketBridge::bootstrap() {
-	// Stock each market with 30 days of the larger of its first day's demand and supply, at the
-	// good's base price, and give its merchants and traders 30 days of that turnover in cash.
+	// Stock each market with 30 days of its first day's supply, at the good's base price, and give
+	// its merchants and traders 30 days of the larger of demand and supply in cash.
 	const size_t good_count = markets->get_good_count();
 	const size_t line_count = (region_count + 1) * good_count;
 	memory::vector<fixed_point_t> flow(line_count);
@@ -255,9 +304,10 @@ void RegionalMarketBridge::bootstrap() {
 		fixed_point_t turnover = 0;
 		for (size_t g = 0; g < good_count; ++g) {
 			const size_t i = r * good_count + g;
-			const fixed_point_t daily = std::max(flow[i], supplied[i]);
-			markets->set_line(r, g, params.bootstrap_cover_days * daily + 1, base_prices[g]);
-			turnover += daily * base_prices[g];
+			// Stock only what is actually produced here: goods nobody makes start scarce, so their
+			// price signals artisans to make them instead of selling out of created stock.
+			markets->set_line(r, g, params.bootstrap_cover_days * supplied[i] + 1, base_prices[g]);
+			turnover += std::max(flow[i], supplied[i]) * base_prices[g];
 		}
 		markets->set_market_cash(r, params.bootstrap_cover_days * turnover + 1);
 		markets->set_trader_cash(r, params.bootstrap_cover_days * turnover + 1);

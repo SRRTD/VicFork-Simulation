@@ -91,7 +91,7 @@ namespace {
 			for (int i = 0; i < 40; ++i) {
 				// Draw into locals first: MSVC does not evaluate braced-init-lists left to right.
 				const fixed_point_t quantity = rng.uniform(fixed_point_t::_0_10, 2) * demand_scale;
-				const country_index_t buyer { static_cast<size_t>(rng.next() % COUNTRIES) };
+				const country_index_t buyer(static_cast<size_t>(rng.next() % COUNTRIES)); // parentheses: MSVC rejects the narrowing in braces
 				const fixed_point_t price = rng.uniform(1, 5);
 				market.add_buy_up_to_order({
 					std::optional<country_index_t> { buyer },

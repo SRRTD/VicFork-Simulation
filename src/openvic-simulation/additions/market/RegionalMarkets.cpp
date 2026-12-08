@@ -289,6 +289,9 @@ void RegionalMarkets::clear_line(const size_t i, memory::vector<size_t> const& b
 		Order& o = buy_orders[t];
 		const fixed_point_t share = available < asked ? OpenVic::fp::mul_div(o.units, available, asked) : o.units;
 		o.result.units = std::min(share, o.budget / average);
+		if (o.result.units * average < params.min_fill_money) {
+			o.result.units = 0;
+		}
 		taken += o.result.units;
 	}
 	if (taken <= 0) {
