@@ -309,7 +309,9 @@ void RegionalMarketBridge::bootstrap() {
 			const size_t i = r * good_count + g;
 			// Stock only what is actually produced here: goods nobody makes start scarce, so their
 			// price signals artisans to make them instead of selling out of created stock.
-			markets->set_line(r, g, params.bootstrap_cover_days * supplied[i] + 1, base_prices[g]);
+			// Throughput is what is demanded here, not what is made: seeding it from supply told
+			// producing regions they had buyers for a month and held raw-good prices up.
+			markets->set_line(r, g, params.bootstrap_cover_days * supplied[i] + 1, base_prices[g], flow[i]);
 			turnover += std::max(flow[i], supplied[i]) * base_prices[g];
 		}
 		markets->set_market_cash(r, params.bootstrap_cover_days * turnover + 1);

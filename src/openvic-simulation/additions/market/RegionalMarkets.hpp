@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include <cstddef>
 #include <cstdint>
 
@@ -62,7 +64,11 @@ namespace OpenVic::additions::market {
 		void add_route(size_t region_a, size_t region_b, uint32_t days, fixed_point_t carriage_per_weight);
 
 		// Initial state. Throughput starts at what the stock would cover.
-		void set_line(size_t region, size_t good, fixed_point_t stock, fixed_point_t ref_price);
+		// Without a throughput, the line assumes its stock is cover_days of demand.
+		void set_line(
+			size_t region, size_t good, fixed_point_t stock, fixed_point_t ref_price,
+			std::optional<fixed_point_t> throughput = std::nullopt
+		);
 		void set_market_cash(size_t region, fixed_point_t cash);
 		void set_trader_cash(size_t region, fixed_point_t cash);
 

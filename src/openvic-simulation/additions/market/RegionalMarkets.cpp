@@ -40,7 +40,10 @@ void RegionalMarkets::add_route(const size_t region_a, const size_t region_b, co
 	routes.push_back({ region_a, region_b, std::max<uint32_t>(days, 1), carriage_per_weight });
 }
 
-void RegionalMarkets::set_line(const size_t region, const size_t good, const fixed_point_t stock, const fixed_point_t ref_price) {
+void RegionalMarkets::set_line(
+	const size_t region, const size_t good, const fixed_point_t stock, const fixed_point_t ref_price,
+	const std::optional<fixed_point_t> throughput
+) {
 	Line& l = lines[line(region, good)];
 	GoodParams const& g = goods[good];
 	l.stock = stock;
@@ -48,7 +51,8 @@ void RegionalMarkets::set_line(const size_t region, const size_t good, const fix
 	l.mid = ref_price;
 	l.spread = params.spread_base;
 	const fixed_point_t covered = stock - g.min_stock;
-	l.throughput_ema = covered > 0 && g.cover_days > 0 ? covered / g.cover_days : fixed_point_t::_0;
+	l.throughput_ema = throughput.has_value() ? positive(*throughput)
+		: covered > 0 && g.cover_days > 0 ? covered / g.cover_days : fixed_point_t::_0;
 }
 
 void RegionalMarkets::set_market_cash(const size_t region, const fixed_point_t cash) {
